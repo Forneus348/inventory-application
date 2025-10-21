@@ -1,3 +1,9 @@
 databaseChangeLog:
-  - includeAll:
-      path: db/changelog/releases
+  - include:
+      file: db/changelog/releases/v0/0/1/001-create-suppliers-table.yaml
+  - include:
+      file: db/changelog/releases/v0/0/1/002-create-products-table.yaml
+  - include:
+      file: db/changelog/releases/v0/0/1/003-create-warehouse-table.yaml
+  - include:
+      file: db/changelog/releases/v0/0/1/004-create-stock-movements-table.yaml
