@@ -105,13 +105,12 @@ const Stocks = () => {
       )
       setSuccess('Запись склада успешно создана')
       handleCloseCreateDialog()
-      loadStocks()
-      loadProducts()
+      await loadStocks()
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
       setError(
         err.response?.data?.errors?.[0] ||
-          'Ошибка создания записи склада. Возможно, запись для этого продукта уже существует.'
+        'Ошибка создания записи склада. Возможно, запись для этого продукта уже существует.'
       )
     }
   }
@@ -142,8 +141,7 @@ const Stocks = () => {
       setError('')
       await stockService.deleteByProductId(stock.product.id)
       setSuccess('Запись склада успешно удалена')
-      loadStocks()
-      loadProducts()
+      await loadStocks()
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
       setError('Ошибка удаления записи склада')
@@ -308,10 +306,10 @@ const Stocks = () => {
               (product) =>
                 !stocks.some((stock) => stock.product?.id === product.id)
             ).length === 0 && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-                Все продукты уже имеют записи на складе
-              </Typography>
-            )}
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                  Все продукты уже имеют записи на складе
+                </Typography>
+              )}
             <TextField
               fullWidth
               label="Начальное количество"
