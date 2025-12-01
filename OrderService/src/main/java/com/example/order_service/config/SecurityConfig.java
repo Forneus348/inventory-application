@@ -48,7 +48,7 @@ public class SecurityConfig {
             auth.requestMatchers("/login/**", "/registration/**", "/css/**", "/refresh_token/**", "/")
                     .permitAll();
             auth.requestMatchers("/admin/**").hasAuthority("ADMIN");
-            auth.requestMatchers("/orders/**").authenticated();
+            auth.requestMatchers("/orders/**").permitAll();
             auth.anyRequest().authenticated();
         })
                 .userDetailsService(userService)

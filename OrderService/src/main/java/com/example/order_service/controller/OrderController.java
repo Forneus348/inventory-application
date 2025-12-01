@@ -33,6 +33,16 @@ public class OrderController {
         return ResponseEntity.ok(mapToOrderResponse(order));
     }
 
+    @GetMapping
+    public ResponseEntity<List<OrderResponse>> getAllOrders() {
+        List<Order> orders = orderService.getAllOrders();
+        List<OrderResponse> responses = new ArrayList<>();
+        for (Order o : orders) {
+            responses.add(mapToOrderResponse(o));
+        }
+        return ResponseEntity.ok(responses);
+    }
+
     private OrderResponse mapToOrderResponse(Order order) {
         OrderResponse orderResponse = new OrderResponse();
         orderResponse.setId(order.getId());

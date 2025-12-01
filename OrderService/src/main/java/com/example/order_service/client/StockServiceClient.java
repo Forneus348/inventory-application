@@ -11,13 +11,11 @@ public interface StockServiceClient {
     
     @GetMapping("/api/stocks/product/{productId}")
     ResponseEntity<Map<String, Object>> getStockByProductId(@PathVariable Long productId);
-    
-    @PostMapping("/api/stocks/reserve")
-    ResponseEntity<Map<String, Object>> reserveStock(@RequestBody Map<String, Object> request);
-    
-    @PostMapping("/api/stocks/confirm-reservation")
-    ResponseEntity<Map<String, Object>> confirmReservation(@RequestBody Map<String, Object> request);
-    
-    @PostMapping("/api/stocks/cancel-reservation")
-    ResponseEntity<Map<String, Object>> cancelReservation(@RequestBody Map<String, Object> request);
+
+    @GetMapping("/api/stocks/{id}")
+    ResponseEntity<Map<String, Object>> getStockById(@PathVariable Long id);
+
+    // Sets absolute quantity for the product's stock
+    @PutMapping("/api/stocks/quantity/{productId}")
+    ResponseEntity<Map<String, Object>> updateQuantity(@PathVariable Long productId, @RequestParam("quantity") Long quantity);
 }

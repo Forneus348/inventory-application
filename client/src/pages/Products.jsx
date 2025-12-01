@@ -1,112 +1,168 @@
 import React, { useState, useEffect } from 'react'
 import {
-  Container,
-  Typography,
+  Box,
   Button,
+  Paper,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  Paper,
+  Typography,
+  TextField,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
-  TextField,
-  Box,
-  Chip,
-  IconButton
+  MenuItem,
+  IconButton,
+  Alert,
+  CircularProgress,
 } from '@mui/material'
-import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon } from '@mui/icons-material'
-import axios from 'axios'
+import { Add, Edit, Delete, Search } from '@mui/icons-material'
+import { productService } from '../services/productService'
+import { stockService } from '../services/stockService'
+
+const CATEGORIES = [
+  'CLEANING_SUPPLIES',
+  'OFFICE_SUPPLIES',
+  'KITCHEN_EQUIPMENT',
+  'BATHROOM_SUPPLIES',
+  'STORAGE_CONTAINERS',
+  'MAINTENANCE_TOOLS',
+  'SAFETY_EQUIPMENT',
+  'PACKAGING_MATERIALS',
+]
 
 const Products = () => {
   const [products, setProducts] = useState([])
-  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [openDialog, setOpenDialog] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [error, setError] = useState('')
   const [formData, setFormData] = useState({
     name: '',
+    sku: '',
     category: '',
-    minStockLevel: 0,
-    active: true
   })
 
   useEffect(() => {
-    fetchProducts()
+    loadProducts()
   }, [])
 
-  const fetchProducts = async () => {
+  const loadProducts = async () => {
     try {
-      const response = await axios.get('/api/inventory/products')
-      setProducts(response.data.data || [])
-    } catch (error) {
-      console.error('Error fetching products:', error)
+      setLoading(true)
+      const data = await productService.getAll()
+      setProducts(data)
+    } catch (err) {
+      setError('Ошибка загрузки продуктов')
+    } finally {
+      setLoading(false)
     }
   }
 
-  const handleOpen = (product = null) => {
+  const handleSearch = async () => {
+    if (!searchTerm.trim()) {
+      loadProducts()
+      return
+    }
+    try {
+      setLoading(true)
+      const data = await productService.searchByName(searchTerm)
+      setProducts(data)
+    } catch (err) {
+      setError('Ошибка поиска')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleOpenDialog = (product = null) => {
     if (product) {
       setEditingProduct(product)
       setFormData({
         name: product.name,
-        category: product.category,
-        minStockLevel: product.minStockLevel,
-        active: product.active
+        sku: product.sku,
+        category: product.category || '',
       })
     } else {
       setEditingProduct(null)
-      setFormData({
-        name: '',
-        category: '',
-        minStockLevel: 0,
-        active: true
-      })
+      setFormData({ name: '', sku: '', category: '' })
     }
-    setOpen(true)
+    setOpenDialog(true)
   }
 
-  const handleClose = () => {
-    setOpen(false)
+  const handleCloseDialog = () => {
+    setOpenDialog(false)
     setEditingProduct(null)
+    setFormData({ name: '', sku: '', category: '' })
   }
 
   const handleSubmit = async () => {
     try {
       if (editingProduct) {
-        await axios.put(`/api/inventory/products/${editingProduct.id}`, formData)
+        await productService.update(editingProduct.id, formData)
       } else {
-        await axios.post('/api/inventory/products', formData)
+        await productService.create(formData)
       }
-      fetchProducts()
-      handleClose()
-    } catch (error) {
-      console.error('Error saving product:', error)
+      handleCloseDialog()
+      loadProducts()
+    } catch (err) {
+      setError(err.response?.data?.errors?.[0] || 'Ошибка сохранения продукта')
     }
   }
 
   const handleDelete = async (id) => {
-    try {
-      await axios.delete(`/api/inventory/products/${id}`)
-      fetchProducts()
-    } catch (error) {
-      console.error('Error deleting product:', error)
+    if (window.confirm('Вы уверены, что хотите удалить этот продукт?')) {
+      try {
+        await productService.delete(id)
+        loadProducts()
+      } catch (err) {
+        setError('Ошибка удаления продукта')
+      }
     }
   }
 
+  if (loading && products.length === 0) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    )
+  }
+
   return (
-    <Container maxWidth="lg">
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Products
-        </Typography>
+    <Box>
+      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+        <Typography variant="h4">Продукты</Typography>
         <Button
           variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => handleOpen()}
+          startIcon={<Add />}
+          onClick={() => handleOpenDialog()}
         >
-          Add Product
+          Добавить продукт
+        </Button>
+      </Box>
+
+      {error && (
+        <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
+
+      <Box display="flex" gap={2} mb={3}>
+        <TextField
+          placeholder="Поиск по названию..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+          sx={{ flexGrow: 1 }}
+        />
+        <Button variant="outlined" startIcon={<Search />} onClick={handleSearch}>
+          Поиск
         </Button>
       </Box>
 
@@ -114,83 +170,100 @@ const Products = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>Name</TableCell>
-              <TableCell>Category</TableCell>
-              <TableCell>Min Stock Level</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Current Stock</TableCell>
-              <TableCell>Actions</TableCell>
+              <TableCell>ID</TableCell>
+              <TableCell>Название</TableCell>
+              <TableCell>SKU</TableCell>
+              <TableCell>Категория</TableCell>
+              <TableCell>Действия</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {products.map((product) => (
-              <TableRow key={product.id}>
-                <TableCell>{product.name}</TableCell>
-                <TableCell>{product.category}</TableCell>
-                <TableCell>{product.minStockLevel}</TableCell>
-                <TableCell>
-                  <Chip
-                    label={product.active ? 'Active' : 'Inactive'}
-                    color={product.active ? 'success' : 'default'}
-                    size="small"
-                  />
-                </TableCell>
-                <TableCell>{product.currentStock || 0}</TableCell>
-                <TableCell>
-                  <IconButton onClick={() => handleOpen(product)}>
-                    <EditIcon />
-                  </IconButton>
-                  <IconButton onClick={() => handleDelete(product.id)}>
-                    <DeleteIcon />
-                  </IconButton>
+            {products.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} align="center">
+                  Продукты не найдены
                 </TableCell>
               </TableRow>
-            ))}
+            ) : (
+              products.map((product) => (
+                <TableRow key={product.id}>
+                  <TableCell>{product.id}</TableCell>
+                  <TableCell>{product.name}</TableCell>
+                  <TableCell>{product.sku}</TableCell>
+                  <TableCell>{product.category || '-'}</TableCell>
+                  <TableCell>
+                    <IconButton
+                      size="small"
+                      onClick={() => handleOpenDialog(product)}
+                      color="primary"
+                    >
+                      <Edit />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      onClick={() => handleDelete(product.id)}
+                      color="error"
+                    >
+                      <Delete />
+                    </IconButton>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
           </TableBody>
         </Table>
       </TableContainer>
 
-      <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
+      <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
         <DialogTitle>
-          {editingProduct ? 'Edit Product' : 'Add Product'}
+          {editingProduct ? 'Редактировать продукт' : 'Добавить продукт'}
         </DialogTitle>
         <DialogContent>
-          <TextField
-            autoFocus
-            margin="dense"
-            label="Product Name"
-            fullWidth
-            variant="outlined"
-            value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-          />
-          <TextField
-            margin="dense"
-            label="Category"
-            fullWidth
-            variant="outlined"
-            value={formData.category}
-            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-          />
-          <TextField
-            margin="dense"
-            label="Min Stock Level"
-            type="number"
-            fullWidth
-            variant="outlined"
-            value={formData.minStockLevel}
-            onChange={(e) => setFormData({ ...formData, minStockLevel: parseInt(e.target.value) })}
-          />
+          <Box sx={{ pt: 2 }}>
+            <TextField
+              fullWidth
+              label="Название"
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              margin="normal"
+              required
+            />
+            <TextField
+              fullWidth
+              label="SKU"
+              value={formData.sku}
+              onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
+              margin="normal"
+              required
+              disabled={!!editingProduct}
+            />
+            <TextField
+              fullWidth
+              select
+              label="Категория"
+              value={formData.category}
+              onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+              margin="normal"
+            >
+              <MenuItem value="">Не выбрано</MenuItem>
+              {CATEGORIES.map((cat) => (
+                <MenuItem key={cat} value={cat}>
+                  {cat}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleClose}>Cancel</Button>
+          <Button onClick={handleCloseDialog}>Отмена</Button>
           <Button onClick={handleSubmit} variant="contained">
-            {editingProduct ? 'Update' : 'Create'}
+            Сохранить
           </Button>
         </DialogActions>
       </Dialog>
-    </Container>
+    </Box>
   )
 }
 
 export default Products
+

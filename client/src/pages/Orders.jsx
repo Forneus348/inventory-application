@@ -1,210 +1,275 @@
 import React, { useState, useEffect } from 'react'
 import {
-  Container,
-  Typography,
-  Button,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
-  Box,
-  Chip,
-  IconButton,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem
+    Box,
+    Button,
+    Paper,
+    Table,
+    TableBody,
+    TableCell,
+    TableContainer,
+    TableHead,
+    TableRow,
+    Typography,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    TextField,
+    Alert,
+    CircularProgress,
+    MenuItem,
+    Select,
+    FormControl,
+    InputLabel,
 } from '@mui/material'
-import { Add as AddIcon, Check as CheckIcon, Cancel as CancelIcon } from '@mui/icons-material'
-import axios from 'axios'
+import { Add } from '@mui/icons-material'
+import { orderService } from '../services/orderService'
+import { stockService } from '../services/stockService'
+import { useAuth } from '../contexts/AuthContext'
+
+// Note: This is a temporary solution. 
+// In production, you should either:
+// 1. Add userId to JWT token in backend
+// 2. Create an endpoint to get current user info (e.g., GET /api/users/me)
+// 3. Extract userId from authenticated user in backend when creating order
+const getUserIdFromToken = () => {
+    // For now, using a default userId
+    // In a real application, this should come from the backend
+    // either via JWT token claims or a user info endpoint
+    return 1 // TODO: Replace with actual userId from backend
+}
 
 const Orders = () => {
-  const [orders, setOrders] = useState([])
-  const [open, setOpen] = useState(false)
-  const [formData, setFormData] = useState({
-    customer: '',
-    items: [{ productId: '', quantity: 1 }]
-  })
+    const { user } = useAuth()
+    const [orders, setOrders] = useState([])
+    const [stocks, setStocks] = useState([])
+    const [loading, setLoading] = useState(true)
+    const [openDialog, setOpenDialog] = useState(false)
+    const [error, setError] = useState('')
+    const [orderItems, setOrderItems] = useState([{ stockId: '', quantity: '' }])
 
-  useEffect(() => {
-    fetchOrders()
-  }, [])
+    useEffect(() => {
+        loadOrders()
+        loadStocks()
+    }, [])
 
-  const fetchOrders = async () => {
-    try {
-      const response = await axios.get('/api/orders/orders')
-      setOrders(response.data.data || [])
-    } catch (error) {
-      console.error('Error fetching orders:', error)
+    const loadOrders = async () => {
+        try {
+            setLoading(true)
+            const data = await orderService.getAll()
+            setOrders(data)
+        } catch (err) {
+            setError('Ошибка загрузки заказов')
+        } finally {
+            setLoading(false)
+        }
     }
-  }
 
-  const handleOpen = () => {
-    setFormData({
-      customer: '',
-      items: [{ productId: '', quantity: 1 }]
-    })
-    setOpen(true)
-  }
-
-  const handleClose = () => {
-    setOpen(false)
-  }
-
-  const handleSubmit = async () => {
-    try {
-      await axios.post('/api/orders/orders', formData)
-      fetchOrders()
-      handleClose()
-    } catch (error) {
-      console.error('Error creating order:', error)
+    const loadStocks = async () => {
+        try {
+            const data = await stockService.getAll()
+            setStocks(data)
+        } catch (err) {
+            console.error('Ошибка загрузки склада:', err)
+        }
     }
-  }
 
-  const handleCompleteOrder = async (id) => {
-    try {
-      await axios.put(`/api/orders/orders/${id}/complete`)
-      fetchOrders()
-    } catch (error) {
-      console.error('Error completing order:', error)
+    const handleOpenDialog = () => {
+        setOrderItems([{ stockId: '', quantity: '' }])
+        setOpenDialog(true)
     }
-  }
 
-  const handleCancelOrder = async (id) => {
-    try {
-      await axios.put(`/api/orders/orders/${id}/cancel`)
-      fetchOrders()
-    } catch (error) {
-      console.error('Error cancelling order:', error)
+    const handleCloseDialog = () => {
+        setOpenDialog(false)
+        setOrderItems([{ stockId: '', quantity: '' }])
     }
-  }
 
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'CREATED': return 'info'
-      case 'RESERVED': return 'primary'
-      case 'COMPLETED': return 'success'
-      case 'CANCELLED': return 'error'
-      default: return 'default'
+    const handleAddItem = () => {
+        setOrderItems([...orderItems, { stockId: '', quantity: '' }])
     }
-  }
 
-  return (
-    <Container maxWidth="lg">
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Orders
-        </Typography>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={handleOpen}
-        >
-          Create Order
-        </Button>
-      </Box>
+    const handleRemoveItem = (index) => {
+        setOrderItems(orderItems.filter((_, i) => i !== index))
+    }
 
-      <TableContainer component={Paper}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>Order Number</TableCell>
-              <TableCell>Customer</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Items</TableCell>
-              <TableCell>Created At</TableCell>
-              <TableCell>Actions</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {orders.map((order) => (
-              <TableRow key={order.id}>
-                <TableCell>{order.orderNumber}</TableCell>
-                <TableCell>{order.customer}</TableCell>
-                <TableCell>
-                  <Chip
-                    label={order.status}
-                    color={getStatusColor(order.status)}
-                    size="small"
-                  />
-                </TableCell>
-                <TableCell>{order.items?.length || 0}</TableCell>
-                <TableCell>{new Date(order.createdAt).toLocaleDateString()}</TableCell>
-                <TableCell>
-                  {order.status === 'RESERVED' && (
-                    <IconButton onClick={() => handleCompleteOrder(order.id)}>
-                      <CheckIcon />
-                    </IconButton>
-                  )}
-                  {(order.status === 'CREATED' || order.status === 'RESERVED') && (
-                    <IconButton onClick={() => handleCancelOrder(order.id)}>
-                      <CancelIcon />
-                    </IconButton>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+    const handleItemChange = (index, field, value) => {
+        const newItems = [...orderItems]
+        newItems[index][field] = value
+        setOrderItems(newItems)
+    }
 
-      <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-        <DialogTitle>Create Order</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            margin="dense"
-            label="Customer"
-            fullWidth
-            variant="outlined"
-            value={formData.customer}
-            onChange={(e) => setFormData({ ...formData, customer: e.target.value })}
-          />
-          <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>
-            Order Items
-          </Typography>
-          {formData.items.map((item, index) => (
-            <Box key={index} sx={{ display: 'flex', gap: 1, mb: 1 }}>
-              <TextField
-                label="Product ID"
-                type="number"
-                value={item.productId}
-                onChange={(e) => {
-                  const newItems = [...formData.items]
-                  newItems[index].productId = e.target.value
-                  setFormData({ ...formData, items: newItems })
-                }}
-              />
-              <TextField
-                label="Quantity"
-                type="number"
-                value={item.quantity}
-                onChange={(e) => {
-                  const newItems = [...formData.items]
-                  newItems[index].quantity = parseInt(e.target.value)
-                  setFormData({ ...formData, items: newItems })
-                }}
-              />
+    const handleCreateOrder = async () => {
+        try {
+            const items = orderItems
+                .filter((item) => item.stockId && item.quantity)
+                .map((item) => ({
+                    stockId: parseInt(item.stockId),
+                    quantity: parseInt(item.quantity),
+                }))
+
+            if (items.length === 0) {
+                setError('Добавьте хотя бы один товар в заказ')
+                return
+            }
+
+            // Extract userId from token
+            const userId = getUserIdFromToken()
+
+            await orderService.create({
+                userId,
+                items,
+            })
+
+            handleCloseDialog()
+            loadOrders()
+        } catch (err) {
+            setError(err.response?.data?.message || 'Ошибка создания заказа')
+        }
+    }
+
+    const getProductName = (productId) => {
+        const stock = stocks.find((s) => s.product?.id === productId)
+        return stock?.product?.name || 'Неизвестно'
+    }
+
+    if (loading && orders.length === 0) {
+        return (
+            <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+                <CircularProgress />
             </Box>
-          ))}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleClose}>Cancel</Button>
-          <Button onClick={handleSubmit} variant="contained">
-            Create Order
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </Container>
-  )
+        )
+    }
+
+    return (
+        <Box>
+            <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+                <Typography variant="h4">Заказы</Typography>
+                <Button
+                    variant="contained"
+                    startIcon={<Add />}
+                    onClick={handleOpenDialog}
+                >
+                    Создать заказ
+                </Button>
+            </Box>
+
+            {error && (
+                <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2 }}>
+                    {error}
+                </Alert>
+            )}
+
+            <TableContainer component={Paper}>
+                <Table>
+                    <TableHead>
+                        <TableRow>
+                            <TableCell>ID</TableCell>
+                            <TableCell>Пользователь ID</TableCell>
+                            <TableCell>Статус</TableCell>
+                            <TableCell>Общая сумма</TableCell>
+                            <TableCell>Дата создания</TableCell>
+                            <TableCell>Товары</TableCell>
+                        </TableRow>
+                    </TableHead>
+                    <TableBody>
+                        {orders.length === 0 ? (
+                            <TableRow>
+                                <TableCell colSpan={6} align="center">
+                                    Заказы не найдены
+                                </TableCell>
+                            </TableRow>
+                        ) : (
+                            orders.map((order) => (
+                                <TableRow key={order.id}>
+                                    <TableCell>{order.id}</TableCell>
+                                    <TableCell>{order.userId}</TableCell>
+                                    <TableCell>{order.status || 'PENDING'}</TableCell>
+                                    <TableCell>
+                                        {order.totalPrice
+                                            ? `₽${order.totalPrice.toFixed(2)}`
+                                            : 'Не рассчитано'}
+                                    </TableCell>
+                                    <TableCell>
+                                        {order.createdAt
+                                            ? new Date(order.createdAt).toLocaleString('ru-RU')
+                                            : '-'}
+                                    </TableCell>
+                                    <TableCell>
+                                        {order.items?.length > 0
+                                            ? `${order.items.length} товар(ов)`
+                                            : 'Нет товаров'}
+                                    </TableCell>
+                                </TableRow>
+                            ))
+                        )}
+                    </TableBody>
+                </Table>
+            </TableContainer>
+
+            <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="md" fullWidth>
+                <DialogTitle>Создать заказ</DialogTitle>
+                <DialogContent>
+                    <Box sx={{ pt: 2 }}>
+                        {orderItems.map((item, index) => (
+                            <Box key={index} display="flex" gap={2} mb={2} alignItems="center">
+                                <FormControl fullWidth>
+                                    <InputLabel>Товар</InputLabel>
+                                    <Select
+                                        value={item.stockId}
+                                        onChange={(e) =>
+                                            handleItemChange(index, 'stockId', e.target.value)
+                                        }
+                                        label="Товар"
+                                    >
+                                        {stocks.map((stock) => (
+                                            <MenuItem key={stock.id} value={stock.id}>
+                                                {stock.product?.name} (SKU: {stock.product?.sku}) - Доступно:{' '}
+                                                {stock.quantity - (stock.reservedQuantity || 0)}
+                                            </MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
+                                <TextField
+                                    label="Количество"
+                                    type="number"
+                                    value={item.quantity}
+                                    onChange={(e) =>
+                                        handleItemChange(index, 'quantity', e.target.value)
+                                    }
+                                    inputProps={{ min: 1 }}
+                                    sx={{ width: 150 }}
+                                />
+                                {orderItems.length > 1 && (
+                                    <Button
+                                        variant="outlined"
+                                        color="error"
+                                        onClick={() => handleRemoveItem(index)}
+                                    >
+                                        Удалить
+                                    </Button>
+                                )}
+                            </Box>
+                        ))}
+                        <Button
+                            variant="outlined"
+                            onClick={handleAddItem}
+                            startIcon={<Add />}
+                            sx={{ mt: 2 }}
+                        >
+                            Добавить товар
+                        </Button>
+                    </Box>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={handleCloseDialog}>Отмена</Button>
+                    <Button onClick={handleCreateOrder} variant="contained">
+                        Создать заказ
+                    </Button>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    )
 }
 
 export default Orders
+

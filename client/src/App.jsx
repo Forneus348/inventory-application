@@ -1,28 +1,34 @@
 import React from 'react'
-import { Routes, Route } from 'react-router-dom'
-import { Box } from '@mui/material'
-import Navbar from './components/Navbar'
-import Dashboard from './pages/Dashboard'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import Layout from './components/Layout'
+import ProtectedRoute from './components/ProtectedRoute'
+import Login from './pages/Login'
+import Register from './pages/Register'
 import Products from './pages/Products'
-import Stock from './pages/Stock'
+import Stocks from './pages/Stocks'
 import Orders from './pages/Orders'
-import StockMovements from './pages/StockMovements'
 
 function App() {
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      <Navbar />
-      <Box component="main" sx={{ flexGrow: 1, p: 3 }}>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/products" element={<Products />} />
-          <Route path="/stock" element={<Stock />} />
-          <Route path="/orders" element={<Orders />} />
-          <Route path="/stock-movements" element={<StockMovements />} />
-        </Routes>
-      </Box>
-    </Box>
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <Layout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Products />} />
+        <Route path="stocks" element={<Stocks />} />
+        <Route path="orders" element={<Orders />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 
 export default App
+

@@ -29,27 +29,7 @@ public class OrderService {
     @Transactional
     public Order createOrder(OrderRequest orderRequest) {
         log.info("Creating order for user: {}", orderRequest.getUserId());
-        List<Map<String, Object>> stockCheckRequests = orderRequest.getItems().stream()
-                .map(item -> {
-                    Map<String, Object> request = new HashMap<>();
-                    request.put("stockId", item.getStockId());
-                    request.put("quantity", item.getQuantity());
-                    return request;
-                })
-                .collect(Collectors.toList());
-
-        Map<String, Object> stockCheckRequest = new HashMap<>();
-        stockCheckRequest.put("items", stockCheckRequests);
-
-        ResponseEntity<Map<String, Object>> stockResponse = stockServiceClient.reserveStock(stockCheckRequest);
-
-        if (!stockResponse.getStatusCode().is2xxSuccessful() ||
-                !(Boolean) stockResponse.getBody().get("success")) {
-            throw new IllegalStateException("Not enough stock available: " +
-                    stockResponse.getBody().get("message"));
-        }
-
-        // 2. Create order
+        // 1) Проверяем доступность и уменьшаем остаток по каждому stockId
         Order order = new Order();
         order.setUserId(orderRequest.getUserId());
         order.setCreatedAt(LocalDateTime.now());
@@ -57,82 +37,78 @@ public class OrderService {
 
         List<OrderItem> orderItems = new ArrayList<>();
         double totalPrice = 0.0;
-        List<Long> reservedStockIds = new ArrayList<>();
+        // Для отката в случае ошибки сохраним, что мы уменьшили
+        List<Map<String, Object>> decreased = new ArrayList<>(); // productId, prevQty, newQty
 
         try {
-            // 3. Create order items from reserved stocks
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> reservedStocks = (List<Map<String, Object>>) stockResponse.getBody().get("reservedStocks");
-            
+            // Для каждого запрошенного товара по stockId проверяем и уменьшаем количество
             for (StockItemRequest itemRequest : orderRequest.getItems()) {
-                // Find the corresponding reserved stock
-                Map<String, Object> reservedStock = reservedStocks.stream()
-                        .filter(rs -> rs.get("stockId").toString().equals(itemRequest.getStockId().toString()))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalStateException("Reserved stock not found for ID: " + itemRequest.getStockId()));
+                ResponseEntity<Map<String, Object>> stockResp = stockServiceClient.getStockById(itemRequest.getStockId());
+                if (stockResp == null || !stockResp.getStatusCode().is2xxSuccessful() || stockResp.getBody() == null) {
+                    throw new IllegalStateException("Stock service response error for stockId=" + itemRequest.getStockId());
+                }
 
-                // Create order item
+                Object dataObj = stockResp.getBody().get("data");
+                if (!(dataObj instanceof Map)) {
+                    throw new IllegalStateException("Invalid stock payload for stockId=" + itemRequest.getStockId());
+                }
+                Map<String, Object> stockData = (Map<String, Object>) dataObj;
+
+                // Текущий остаток
+                long currentQty = Long.parseLong(stockData.get("quantity").toString());
+                long requested = itemRequest.getQuantity().longValue();
+                if (requested <= 0) {
+                    throw new IllegalArgumentException("Quantity must be positive for stockId=" + itemRequest.getStockId());
+                }
+                if (requested > currentQty) {
+                    throw new IllegalStateException("Not enough stock for stockId=" + itemRequest.getStockId());
+                }
+
+                // Достаём product из ответа склада
+                Object productObj = stockData.get("product");
+                if (!(productObj instanceof Map)) {
+                    throw new IllegalStateException("Invalid product payload inside stock for stockId=" + itemRequest.getStockId());
+                }
+                Map<String, Object> productMap = (Map<String, Object>) productObj;
+                Long productId = Long.parseLong(productMap.get("id").toString());
+                String productName = productMap.get("name").toString();
+
+                long newQty = currentQty - requested;
+                ResponseEntity<Map<String, Object>> updResp = stockServiceClient.updateQuantity(productId, newQty);
+                if (updResp == null || !updResp.getStatusCode().is2xxSuccessful()) {
+                    throw new IllegalStateException("Failed to update stock quantity for productId=" + productId);
+                }
+                decreased.add(Map.of("productId", productId, "prev", currentQty, "next", newQty));
+
+                // Создаём позицию заказа (цены нет в ответе склада — ставим 0.0 или подтягиваем из ProductService при необходимости)
                 OrderItem orderItem = new OrderItem();
                 orderItem.setOrder(order);
                 orderItem.setStockId(itemRequest.getStockId());
-                orderItem.setProductId(Long.parseLong(reservedStock.get("productId").toString()));
-                orderItem.setProductName(reservedStock.get("productName").toString());
-                orderItem.setPrice(Double.parseDouble(reservedStock.get("price").toString()));
+                orderItem.setProductId(productId);
+                orderItem.setProductName(productName);
+                orderItem.setPrice(0.0);
                 orderItem.setQuantity(itemRequest.getQuantity());
 
                 orderItems.add(orderItem);
                 totalPrice += orderItem.getPrice() * itemRequest.getQuantity();
-
-                // Collect stock IDs for confirmation
-                if (stockResponse.getBody().get("reservedStockIds") instanceof List) {
-                    ((List<?>) stockResponse.getBody().get("reservedStockIds"))
-                            .stream()
-                            .filter(Objects::nonNull)
-                            .map(Object::toString)
-                            .map(Long::parseLong)
-                            .forEach(reservedStockIds::add);
-                }
             }
 
             order.setItems(orderItems);
             order.setTotalPrice(totalPrice);
-
-            // 5. Save the order
+            // 2) Сохраняем заказ после успешных обновлений на складе
             Order savedOrder = orderRepository.save(order);
-
-            // 6. Confirm stock reservation
-            if (!reservedStockIds.isEmpty()) {
-                Map<String, Object> confirmRequest = new HashMap<>();
-                confirmRequest.put("reservedStockIds", reservedStockIds);
-                confirmRequest.put("orderId", savedOrder.getId());
-                ResponseEntity<Map<String, Object>> confirmResponse = stockServiceClient.confirmReservation(confirmRequest);
-                
-                if (!confirmResponse.getStatusCode().is2xxSuccessful() || 
-                    !(Boolean) confirmResponse.getBody().get("success")) {
-                    throw new RuntimeException("Failed to confirm stock reservation: " + 
-                        confirmResponse.getBody().get("message"));
-                }
-            }
-
             log.info("Order created successfully with ID: {}", savedOrder.getId());
             return savedOrder;
         } catch (Exception e) {
             log.error("Error creating order: {}", e.getMessage());
-
-            // Cancel reservation if order creation fails
-            if (!reservedStockIds.isEmpty()) {
+            // Попробуем откатить уменьшения количества (best-effort)
+            for (Map<String, Object> d : decreased) {
                 try {
-                    Map<String, Object> cancelRequest = new HashMap<>();
-                    cancelRequest.put("reservedStockIds", reservedStockIds);
-                    cancelRequest.put("reason", "Order creation failed");
-                    ResponseEntity<Map<String, Object>> cancelResponse = stockServiceClient.cancelReservation(cancelRequest);
-                    
-                    if (!cancelResponse.getStatusCode().is2xxSuccessful() || 
-                        !(Boolean) cancelResponse.getBody().get("success")) {
-                        log.error("Failed to cancel stock reservation: {}", cancelResponse.getBody().get("message"));
-                    }
+                    Long productId = Long.parseLong(d.get("productId").toString());
+                    long prev = Long.parseLong(d.get("prev").toString());
+                    stockServiceClient.updateQuantity(productId, prev);
                 } catch (Exception ex) {
-                    log.error("Failed to cancel stock reservation: {}", ex.getMessage());
+                    log.warn("Rollback stock update failed: {}", ex.getMessage());
                 }
             }
             
@@ -143,6 +119,10 @@ public class OrderService {
     public Order getOrderById(Long id) {
         return orderRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found"));
+    }
+
+    public List<Order> getAllOrders() {
+        return orderRepository.findAll();
     }
 
     @Transactional
@@ -156,7 +136,7 @@ public class OrderService {
         }
 
         try {
-            // Get all order items with their quantities
+            // Суммируем количества по продуктам
             Map<Long, Integer> productQuantities = order.getItems().stream()
                     .collect(Collectors.toMap(
                             OrderItem::getProductId,
@@ -164,22 +144,27 @@ public class OrderService {
                             Integer::sum
                     ));
 
-            // Prepare cancellation request
-            Map<String, Object> cancelRequest = new HashMap<>();
-            cancelRequest.put("orderId", orderId);
-            cancelRequest.put("productQuantities", productQuantities);
-            cancelRequest.put("reason", "Order cancellation");
-            
-            // Call inventory service to cancel reservations
-            ResponseEntity<Map<String, Object>> response = stockServiceClient.cancelReservation(cancelRequest);
-            
-            if (!response.getStatusCode().is2xxSuccessful() || 
-                !(Boolean) response.getBody().get("success")) {
-                log.warn("Failed to return stock for order {}: {}", orderId, response.getBody().get("message"));
-                // Continue with order cancellation even if stock return fails
-            } else {
-                log.info("Successfully returned stock for order: {}", orderId);
+            // Возвращаем количество на складе: current + ordered
+            for (Map.Entry<Long, Integer> entry : productQuantities.entrySet()) {
+                Long productId = entry.getKey();
+                Integer qtyToReturn = entry.getValue();
+
+                ResponseEntity<Map<String, Object>> stockByProduct = stockServiceClient.getStockByProductId(productId);
+                if (stockByProduct == null || !stockByProduct.getStatusCode().is2xxSuccessful() || stockByProduct.getBody() == null) {
+                    log.warn("Stock not found for productId={}, cannot return quantity", productId);
+                    continue;
+                }
+                Object dataObj = stockByProduct.getBody().get("data");
+                if (!(dataObj instanceof Map)) {
+                    log.warn("Invalid stock payload for productId={}, cannot return quantity", productId);
+                    continue;
+                }
+                Map<String, Object> stockData = (Map<String, Object>) dataObj;
+                long currentQty = Long.parseLong(stockData.get("quantity").toString());
+                long newQty = currentQty + qtyToReturn.longValue();
+                stockServiceClient.updateQuantity(productId, newQty);
             }
+            log.info("Successfully returned stock for order: {}", orderId);
         } catch (Exception e) {
             log.error("Failed to return stock for order {}: {}", orderId, e.getMessage());
             throw new RuntimeException("Failed to cancel order due to stock update error", e);

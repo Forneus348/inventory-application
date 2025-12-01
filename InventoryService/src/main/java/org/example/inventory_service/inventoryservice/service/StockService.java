@@ -60,8 +60,10 @@ public class StockService {
             }
 
             // Устанавливаем значения по умолчанию
-            if (stock.getQuantity() == null) stock.setQuantity(0L);
-            if (stock.getReservedQuantity() == null) stock.setReservedQuantity(0L);
+            if (stock.getQuantity() == null)
+                stock.setQuantity(0L);
+            if (stock.getReservedQuantity() == null)
+                stock.setReservedQuantity(0L);
 
             return stockRepository.save(stock);
 
